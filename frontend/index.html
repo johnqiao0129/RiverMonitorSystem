@@ -1,0 +1,366 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <title>流域水资源实时监控调度系统</title>
+    <script src="https://cdn.jsdelivr.net/npm/vue@2.6.14/dist/vue.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/echarts@5.4.2/dist/echarts.min.js"></script>
+    <style>
+        /* 1. 基础布局 */
+        body, html { margin: 0; padding: 0; height: 100vh; background-color: #0f172a; color: white; font-family: 'Segoe UI', sans-serif; }
+        #app { display: flex; flex-direction: column; height: 100vh; padding: 12px; box-sizing: border-box; gap: 12px; overflow: hidden; }
+        
+        .header { flex-shrink: 0; text-align: center; }
+        .header h1 { color: #38bdf8; margin: 0; font-size: 24px; text-shadow: 0 0 10px rgba(56, 189, 248, 0.3); }
+
+        .card { background-color: #1e293b; border-radius: 8px; padding: 12px; border: 1px solid #334155; display: flex; flex-direction: column; min-height: 0; }
+        .card h3 { margin: 0 0 10px 0; color: #94a3b8; border-bottom: 1px solid #334155; padding-bottom: 8px; font-size: 15px; flex-shrink: 0; }
+
+        /* --- 第一排：图表区 --- */
+        .charts-row { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; flex: 40; min-height: 280px; }
+        .chart-box { flex: 1; width: 100%; height: 100%; min-height: 200px; } 
+
+        /* --- 第二排：监控与日志 --- */
+        .middle-row { display: grid; grid-template-columns: 2fr 1fr; gap: 12px; flex: 30; min-height: 220px; }
+
+        .sensor-list { 
+            display: grid; 
+            grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+            gap: 15px; 
+            overflow-y: auto; 
+            flex: 1; 
+            padding-right: 5px;
+            min-height: 0;
+            align-content: start; 
+        }
+        
+        .sensor-card { 
+            background: #0f172a; 
+            padding: 15px; 
+            border-radius: 8px; 
+            border: 1px solid #38bdf8; 
+            display: flex; 
+            flex-direction: column; 
+            height: 190px; 
+            box-sizing: border-box; 
+            transition: 0.3s; 
+        }
+        .sensor-card.hidden-state { border-color: #334155; opacity: 0.6; background: #1e293b; } 
+        
+        .sensor-header { display: flex; justify-content: space-between; align-items: center; border-bottom: 1px solid #334155; padding-bottom: 8px; margin-bottom: 8px; }
+        .sensor-header h4 { margin: 0; font-size: 15px; color: #cbd5e1; font-weight: bold; } /* 字体放大加粗 */
+        
+        .btn-toggle { background: #1e293b; color: #64748b; border: 1px solid #334155; padding: 4px 8px; border-radius: 4px; font-size: 12px; cursor: pointer; transition: 0.2s; display: flex; align-items: center; gap: 4px; }
+        .btn-toggle.active { background: rgba(56, 189, 248, 0.1); color: #38bdf8; border-color: #38bdf8; }
+        .btn-toggle:hover { filter: brightness(1.2); }
+
+        .metric-row { font-size: 14px; color: #cbd5e1; margin-bottom: 6px; }
+        .data-text { font-size: 22px; font-weight: bold; color: #10b981; margin-left: 5px; } /* 从 18px 放大到 22px */
+        .flow-text { font-size: 16px; font-weight: bold; color: #f59e0b; margin-left: 5px; }
+        .danger { color: #ef4444; animation: blink 1s infinite; }
+        @keyframes blink { 50% { opacity: 0.5; } }
+
+        .control-panel { display: flex; gap: 8px; margin-top: auto; }
+        .control-panel button { flex: 1; background: #38bdf8; color: #0f172a; border: none; padding: 8px 0; border-radius: 4px; font-weight: bold; cursor: pointer; font-size: 13px; transition: 0.1s; } 
+        .control-panel button:hover { background: #0284c7; color: white; }
+        .control-panel button.btn-danger { background: #ef4444; color: white; }
+        .control-panel button.btn-danger:hover { background: #dc2626; }
+        .control-panel button:active { transform: scale(0.92); } 
+        .control-panel button:disabled { opacity: 0.5; cursor: not-allowed; filter: grayscale(100%); transform: none; } 
+        
+        .terminal { background: #000; color: #10b981; font-family: monospace; padding: 12px; border-radius: 4px; flex: 1; overflow-y: auto; font-size: 14px; line-height: 1.6; min-height: 0; }
+
+        /* --- 第三排：审计表 --- */
+        .bottom-row { flex: 30; display: flex; flex-direction: column; min-height: 0; }
+        .table-container { flex: 1; overflow-y: auto; background: #0f172a; border-radius: 4px; border: 1px solid #334155; min-height: 0; }
+        .log-table { width: 100%; border-collapse: collapse; text-align: left; font-size: 14px; transition: all 0.3s; }
+        .log-table th { color: #94a3b8; background-color: #1e293b; position: sticky; top: 0; padding: 12px 15px; z-index: 10; border-bottom: 1px solid #38bdf8; }
+        .log-table td { padding: 10px 15px; border-bottom: 1px solid #334155; }
+        .log-table tbody tr:hover { background-color: #1e293b; } 
+
+        .tag { padding: 4px 10px; border-radius: 4px; font-weight: bold; font-size: 12px; white-space: nowrap; }
+        .tag-warning { background-color: rgba(245, 158, 11, 0.2); color: #f59e0b; border: 1px solid #f59e0b; }
+        .tag-critical { background-color: rgba(239, 68, 68, 0.2); color: #ef4444; border: 1px solid #ef4444; }
+
+	/* --- 响应式布局切换 --- */
+        @media (max-width: 1200px), (max-height: 750px) {
+            #app { height: auto; overflow-y: visible; display: block; }
+            #app > div { margin-bottom: 15px; } 
+            .charts-row, .middle-row { grid-template-columns: 1fr; height: auto; display: flex; flex-direction: column; }
+            .chart-box { height: 350px; } 
+            .middle-row { height: auto; min-height: 700px; } 
+            .sensor-list { flex: none; height: 500px; } 
+            .terminal { flex: none; height: 350px; } 
+            
+            .bottom-row { height: 400px; flex: none; min-height: 0; } 
+            
+            /* 小屏字体适配 */
+            .log-table { font-size: 12px; }
+            .log-table th { padding: 8px 10px; }
+            .log-table td { padding: 6px 10px; }
+        }
+
+        ::-webkit-scrollbar { width: 6px; height: 6px; }
+        ::-webkit-scrollbar-track { background: transparent; } 
+        ::-webkit-scrollbar-thumb { background: #475569; border-radius: 3px; }
+        ::-webkit-scrollbar-thumb:hover { background: #64748b; }
+    </style>
+</head>
+<body>
+    <div id="app">
+        <div class="header">
+            <h1>🌊 流域水资源实时监控调度系统</h1>
+        </div>
+
+        <div class="charts-row">
+            <div class="card">
+                <h3>📈 实时水位过程线</h3>
+                <div id="lineChart" class="chart-box"></div>
+            </div>
+            <div class="card">
+                <h3>📊 实时流量分布直方图</h3>
+                <div id="barChart" class="chart-box"></div>
+            </div>
+        </div>
+
+        <div class="middle-row">
+            <div class="card">
+                <h3>🕹️ 监控与调度控制台</h3>
+                <div class="sensor-list">
+                    <div class="sensor-card" v-for="sensor in sensors" :key="sensor.sensorId" :class="{'hidden-state': !chartVisible[sensor.sensorId]}">
+                        <div class="sensor-header">
+                            <h4>站点 {{ sensor.sensorId }}</h4>
+                            <button class="btn-toggle" :class="{'active': chartVisible[sensor.sensorId]}" @click="toggleChart(sensor.sensorId)">
+                                {{ chartVisible[sensor.sensorId] ? '👁️ 显示图表' : '🙈 已隐藏' }}
+                            </button>
+                        </div>
+                       
+			<div class="metric-row">
+                            实时水位: <span :class="{'data-text': true, 'danger': sensor.waterLevel >= sensor.threshold}">{{ sensor.waterLevel }} m</span>
+                        </div>
+
+                        <div class="metric-row" style="font-size: 13px; color: #64748b;">
+                            警戒阈值: {{ sensor.threshold }} m
+                        </div>
+
+                        <div class="metric-row">
+                            当前流量: <span class="flow-text">{{ sensor.flowRate }}</span>
+                        </div>
+                        
+                        <div class="control-panel">
+                            <button @click="sendCommand(sensor.sensorId, 'OPEN_30', $event)">开闸30%</button>
+                            <button class="btn-danger" @click="sendCommand(sensor.sensorId, 'OPEN_100', $event)">紧急泄洪</button>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <div class="card">
+                <h3>📟 系统日志回显</h3>
+                <div class="terminal" id="terminalLog">
+                    <div v-for="(log, index) in logs" :key="index">
+                        <span style="color: #38bdf8;">&gt;</span> {{ log }}
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <div class="card bottom-row">
+            <h3>🛡️ 报警审计日志</h3>
+            <div class="table-container">
+                <table class="log-table">
+                    <thead>
+                        <tr>
+                            <th>报警时间</th><th>节点</th><th>阈值</th><th>水位</th><th>危险级别</th><th>调度指令</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        <tr v-for="log in historyLogs" :key="log.log_id">
+                            <td style="color: #38bdf8; font-family: monospace;">{{ log.record_time }}</td>
+                            <td>节点 {{ log.sensor_id }}</td>
+                            <td>{{ log.threshold }} m</td>
+                            <td :class="log.alarm_level === 'CRITICAL' ? 'danger' : ''"><b>{{ log.water_level }} m</b></td>
+                            <td>
+                                <span :class="log.alarm_level === 'CRITICAL' ? 'tag tag-critical' : 'tag tag-warning'">
+                                    {{ log.alarm_level === 'CRITICAL' ? '危急 (CRITICAL)' : '警告 (WARNING)' }}
+                                </span>
+                            </td>
+                            <td style="color: #10b981;">{{ log.dispatch_action }}</td>
+                        </tr>
+                        <tr v-if="historyLogs.length === 0">
+                            <td colspan="6" class="empty-placeholder" style="text-align: center; color: #64748b; padding: 40px; font-size: 16px;">
+                                暂无报警记录，系统运行平稳
+                            </td>
+                        </tr>
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        new Vue({
+            el: '#app',
+            data: {
+                sensors: [], lineChart: null, barChart: null,
+                timeData: [], levelHistory: {}, logs: ["系统初始化完成..."],
+                historyLogs: [], lastSeenLogId: 0,
+                chartVisible: {} 
+            },
+            mounted() {
+                this.initCharts();
+                this.fetchData();
+                setInterval(this.fetchData, 1000);
+                window.addEventListener('resize', () => { this.resizeCharts(); });
+            },
+            methods: {
+                toggleChart(id) {
+                    this.$set(this.chartVisible, id, !this.chartVisible[id]);
+                    this.updateECharts();
+                },
+                addLog(msg) {
+                    const time = new Date().toLocaleTimeString();
+                    this.logs.push(`[${time}] ${msg}`);
+                    if(this.logs.length > 100) this.logs.shift();
+                    this.$nextTick(() => {
+                        const term = document.getElementById('terminalLog');
+                        if (term) term.scrollTop = term.scrollHeight;
+                    });
+                },
+                resizeCharts() {
+                    if(this.lineChart) this.lineChart.resize();
+                    if(this.barChart) this.barChart.resize();
+                },
+                sendCommand(id, cmd, event) {
+                    const btn = event.target;
+                    const originText = btn.innerText;
+                    btn.disabled = true;
+                    btn.innerText = '发送中...';
+                    
+                    this.addLog(`[手动] 下发指令至节点 ${id}: ${cmd}`);
+                    fetch('http://127.0.0.1:8081/api/command', {
+                        method: 'POST',
+                        body: JSON.stringify({ sensorId: id, command: cmd })
+                    }).then(res => res.json()).then(data => {
+                        this.addLog(`[确认] ${data.msg}`);
+                    }).catch(() => {
+                        this.addLog(`[错误] 指令发送失败，网络异常`);
+                    }).finally(() => {
+                        setTimeout(() => {
+                            btn.disabled = false;
+                            btn.innerText = originText;
+                        }, 500); 
+                    });
+                },
+                initCharts() {
+                    this.lineChart = echarts.init(document.getElementById('lineChart'));
+                    this.barChart = echarts.init(document.getElementById('barChart'));
+                    
+                    const commonOpt = {
+                        tooltip: { trigger: 'axis' },
+                        legend: { 
+                            type: 'scroll', top: '0%', 
+                            textStyle: { color: '#cbd5e1' }, pageIconColor: '#38bdf8', pageTextStyle: { color: '#cbd5e1' }
+                        },
+                        grid: { top: '20%', left: '3%', right: '3%', bottom: '12%', containLabel: true },
+			dataZoom: [
+                            {
+                                type: 'slider',     // 底部显示一个可见的滑动条
+                                show: true,
+                                xAxisIndex: [0],    // 绑定到 X 轴
+                                height: 12,         // 滑动条的高度，做得很纤细高级
+                                bottom: '2%',       // 贴近底部
+                                borderColor: 'transparent',
+                                backgroundColor: 'rgba(30, 41, 59, 0.5)',
+                                fillerColor: 'rgba(56, 189, 248, 0.4)', // 滑块颜色
+                                handleStyle: { color: '#38bdf8' },
+                                textStyle: { color: 'transparent' }, // 隐藏滑块两端的文字
+                                start: 0,           // 默认左侧从 0% 开始
+                                end: 50             // 默认右侧到 50% 结束（你可以根据节点数量调整，比如数据多了就设为 20）
+                            },
+                            {
+                                type: 'inside',     // 允许用户直接用鼠标滚轮在图表内部缩放和平移
+                                xAxisIndex: [0],
+                                zoomOnMouseWheel: true,
+                                moveOnMouseMove: true
+                            }
+                        ],
+                        xAxis: { type: 'category', axisLabel: { color: '#94a3b8', interval: 0, rotate: 40, fontSize: 11 } },
+                        yAxis: { type: 'value', axisLabel: { color: '#94a3b8' }, splitLine: { lineStyle: { color: '#334155' } } },
+                        animationDurationUpdate: 300 
+                    };
+                    
+                    this.lineChart.setOption({ ...commonOpt, series: [] });
+                    this.barChart.setOption({ ...commonOpt, series: [{ type: 'bar', itemStyle: { color: '#f59e0b' }, data: [] }] });
+
+                    this.lineChart.on('legendselectchanged', (params) => {
+                        const id = parseInt(params.name.replace('节点 ', ''));
+                        this.$set(this.chartVisible, id, params.selected[params.name]);
+                        this.updateECharts(); 
+                    });
+                },
+                fetchData() {
+                    fetch(`http://127.0.0.1:8081/api/data?t=${new Date().getTime()}`).then(res => res.json()).then(data => {
+                        if (!data || data.length === 0) return;
+                        this.sensors = data.sort((a,b) => a.sensorId - b.sensorId);
+                        
+                        const now = new Date().toLocaleTimeString();
+                        if(this.timeData.length > 20) this.timeData.shift();
+                        this.timeData.push(now);
+                        
+                        data.forEach(s => {
+                            if (this.chartVisible[s.sensorId] === undefined) {
+                                this.$set(this.chartVisible, s.sensorId, true);
+                            }
+                            if(!this.levelHistory[s.sensorId]) this.levelHistory[s.sensorId] = [];
+                            if(this.levelHistory[s.sensorId].length > 20) this.levelHistory[s.sensorId].shift();
+                            this.levelHistory[s.sensorId].push(s.waterLevel);
+                        });
+
+                        this.updateECharts();
+                    });
+
+                    fetch(`http://127.0.0.1:8081/api/logs?t=${new Date().getTime()}`).then(res => res.json()).then(data => {
+                        this.historyLogs = data;
+                        if(data && data.length > 0) {
+                            if (this.lastSeenLogId === 0) {
+                                this.lastSeenLogId = Math.max(...data.map(l => l.log_id));
+                            } else {
+                                let news = data.filter(l => l.log_id > this.lastSeenLogId);
+                                if(news.length > 0) {
+                                    news.sort((a, b) => a.log_id - b.log_id);
+                                    news.forEach(l => {
+                                        const icon = l.alarm_level === 'CRITICAL' ? '🚨' : '⚠️';
+                                        this.addLog(`[后端] ${icon} 节点 ${l.sensor_id}: ${l.dispatch_action}`);
+                                    });
+                                    this.lastSeenLogId = Math.max(...data.map(l => l.log_id));
+                                }
+                            }
+                        }
+                    });
+                },
+                updateECharts() {
+                    let lineSeries = this.sensors.map(s => {
+                        return { name: `节点 ${s.sensorId}`, type: 'line', data: this.levelHistory[s.sensorId], smooth: true };
+                    });
+                    
+                    let legendSelectedMap = {};
+                    this.sensors.forEach(s => { legendSelectedMap[`节点 ${s.sensorId}`] = this.chartVisible[s.sensorId]; });
+
+                    this.lineChart.setOption({ 
+                        xAxis: { data: this.timeData }, 
+                        legend: { selected: legendSelectedMap }, 
+                        series: lineSeries 
+                    });
+
+                    let visibleSensors = this.sensors.filter(s => this.chartVisible[s.sensorId]);
+                    this.barChart.setOption({ 
+                        xAxis: { data: visibleSensors.map(s => s.sensorId) },
+                        series: [{ data: visibleSensors.map(s => s.flowRate) }]
+                    });
+                }
+            }
+        });
+    </script>
+</body>
+</html>

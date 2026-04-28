@@ -1,0 +1,85 @@
+#include <iostream>
+#include <vector>
+#include <sys/socket.h>
+#include <arpa/inet.h>
+#include <unistd.h>
+#include <cstring>
+#include <thread>
+#include <chrono>
+#include <random>
+#include "../include/protocol/Protocol.h" // 确保你的头文件路径正确
+
+int main() {
+    // 【终极并发参数】：实打实的 10,000 个独立设备
+    int nodeCount = 10000; 
+    std::vector<int> clientSockets(nodeCount);
+    
+    struct sockaddr_in serv_addr;
+    serv_addr.sin_family = AF_INET;
+    serv_addr.sin_port = htons(8080); // 确保这是你 TcpServer 监听的端口
+    inet_pton(AF_INET, "127.0.0.1", &serv_addr.sin_addr);
+
+    std::cout << "🚀 准备发射 C10K 级并发加农炮..." << std::endl;
+    std::cout << "⏳ 正在向操作系统申请建立 10,000 个独立的 TCP 连接（请耐心等待十秒左右）..." << std::endl;
+
+    int connectedCount = 0;
+    // 阶段一：建立 10,000 个并发连接
+    for (int i = 0; i < nodeCount; ++i) {
+        int sock = socket(AF_INET, SOCK_STREAM, 0);
+        if (sock < 0) {
+            std::cerr << "\n❌ 创建 Socket 失败！已成功连接: " << connectedCount << " 个。" << std::endl;
+            std::cerr << "👉 提示：你肯定忘记在当前终端执行 `ulimit -n 65535` 了！" << std::endl;
+            return -1;
+        }
+        if (connect(sock, (struct sockaddr*)&serv_addr, sizeof(serv_addr)) < 0) {
+            std::cerr << "\n❌ 连接核心服务器失败！请检查服务器是否已启动。" << std::endl;
+            return -1;
+        }
+        
+        clientSockets[i] = sock; // 保存文件描述符
+        connectedCount++;
+        
+        // 每连上 1000 个打印一次进度，防止你以为死机了
+        if (connectedCount % 1000 == 0) {
+            std::cout << "✅ 已成功建立 " << connectedCount << " 个网络连接..." << std::endl;
+        }
+    }
+
+    std::cout << "\n🔥 10,000 个并发连接建立完毕！系统 Epoll 树已挂载万级节点！" << std::endl;
+    std::cout << "💣 3秒后开始无情轰炸 (按 Ctrl+C 停止)..." << std::endl;
+    std::this_thread::sleep_for(std::chrono::seconds(3));
+
+    std::default_random_engine gen;
+    std::uniform_real_distribution<float> diff(-0.5f, 0.5f);
+    std::vector<float> waterLevels(nodeCount, 25.0f);
+    std::vector<float> flowRates(nodeCount, 150.0f);
+
+    int wave = 1;
+    // 阶段二：无限循环火力压制
+    while (true) { 
+        for (int i = 0; i < nodeCount; ++i) {
+            int sensorId = 10000 + i; // 节点 ID 从 10000 排到 19999
+            waterLevels[i] += diff(gen);
+            
+            WaterDataBody body = { (uint32_t)sensorId, waterLevels[i], flowRates[i] + diff(gen)*10 };
+            ProtocolHeader header = { 0x5A5A, MsgType::WATER_SENSOR_DATA, sizeof(WaterDataBody) };
+
+            char packet[sizeof(ProtocolHeader) + sizeof(WaterDataBody)];
+            std::memcpy(packet, &header, sizeof(ProtocolHeader));
+            std::memcpy(packet + sizeof(ProtocolHeader), &body, sizeof(WaterDataBody));
+
+            // 【高能预警】：向 10,000 个不同的 Socket 疯狂并发写入数据
+            send(clientSockets[i], packet, sizeof(packet), 0);
+        }
+        
+        std::cout << "🌊 第 " << wave++ << " 波巨浪已发射！瞬时 QPS: 10,000+" << std::endl;
+        
+        // 【温柔的节流阀】：每次打完一万发子弹，稍微休眠 100 毫秒。
+        // 如果不加这行，客户端的 while(true) 会把你的电脑 CPU 瞬间榨干导致死机，服务器反而接收不到数据。
+        std::this_thread::sleep_for(std::chrono::milliseconds(100)); 
+    }
+
+    // 释放资源（其实按 Ctrl+C 就由操作系统回收了）
+    for(int sock : clientSockets) close(sock);
+    return 0;
+}
