@@ -1,4 +1,0 @@
-/home/kongming20/桌面/RiverMonitorSystem/build/CMakeFiles/RiverServer.dir
-/home/kongming20/桌面/RiverMonitorSystem/build/CMakeFiles/MockClient.dir
-/home/kongming20/桌面/RiverMonitorSystem/build/CMakeFiles/edit_cache.dir
-/home/kongming20/桌面/RiverMonitorSystem/build/CMakeFiles/rebuild_cache.dir

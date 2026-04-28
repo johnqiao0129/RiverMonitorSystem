@@ -1,1 +1,0 @@
-/usr/bin/c++  -Wall -Wextra -g CMakeFiles/MockClient.dir/tests/mock_sensor_client.cpp.o -o /home/kongming20/桌面/RiverMonitorSystem/bin/MockClient 
